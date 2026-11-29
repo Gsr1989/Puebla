@@ -10,6 +10,7 @@ el bot, el panel admin y el panel de clientes (15 días, 30 días y 2x1).
 CONSECUTIVOS (Supabase, tabla consecutivos_recibo_puebla):
     - folio_atencion : arranca en 179157  -> primer recibo 179158 (+1 c/u)
     - referencia     : arranca en 13125225087732977204 -> primero ...205 (+1 c/u)
+    - folio_pago     : arranca en 0659175998 (10 dígitos con ceros) -> primero 0659175999
   Se guardan como TEXT porque la referencia (20 dígitos) no cabe en bigint.
 
 SQL (correr una sola vez en Supabase):
@@ -41,22 +42,30 @@ TABLA_CONSECUTIVOS = "consecutivos_recibo_puebla"
 SEMILLAS = {
     "folio_atencion": 179157,
     "referencia": 13125225087732977204,
+    "folio_pago": 659175998,
 }
 
-CERTIFICADO = "b9i@pGwN&Y5ez>nFwU5mDtN*^5e<nM%X6g>nL$T.<mH(X8jFx"
+# Ojo: lleva un acento grave (`) después de "T." (igual que el recibo original)
+CERTIFICADO = "b9i@pGwN&Y5ez>nFwU5mDtN*^5e<nM%X6g>nL$T.`<mH(X8jFx"
+CERT_LINEA_1 = CERTIFICADO[:42]
+CERT_LINEA_2 = CERTIFICADO[42:]
 
-# ---- Coordenadas (PyMuPDF, origen arriba-izquierda, página 595x842) ----
+# ---- Coordenadas medidas del recibo ORIGINAL (PyMuPDF, origen arriba-izq, 595x842) ----
+# Helvetica normal. y = línea base (bottom de pdfplumber - 0.207*tamaño).
 FONT = "helv"
 SIZE = 6
-POS_NOMBRE = (75, 114.9)
-POS_CURP = (255, 124.9)
-POS_REFERENCIA = (451, 113.9)
-POS_FECHA_PAGO = (449, 143.9)
+POS_NOMBRE = (76, 114.8)
+POS_CURP = (255, 124.8)
+POS_REFERENCIA = (392, 128.9)      # tamaño 8, debajo de "NO. REFERENCIA:"
+SIZE_REFERENCIA = 8
+POS_FECHA_PAGO = (449, 143.8)
+POS_FOLIO_PAGO = (449, 153.8)
 POS_FOLIO_ATENCION = (507, 163.8)
-POS_EJERCICIO = (81, 234.9)
-POS_CERT_1 = (358, 596)
-POS_CERT_2 = (358, 606)
-CERT_SIZE = 7
+POS_EJERCICIO = (78, 234.8)
+CERT_SIZE = 8
+CERT_CENTRO_X = 464.5              # las 2 líneas van centradas
+CERT_Y1 = 596.5
+CERT_Y2 = 605.8
 
 # Tapa el "179157" impreso en la plantilla
 RECT_TAPA_FOLIO_ATENCION = (505, 157.5, 531, 166.5)
@@ -134,6 +143,7 @@ def generar_recibo_pdf(datos: dict, *, supabase, plantilla: str, output_dir: str
 
         folio_atencion = siguiente_consecutivo(supabase, "folio_atencion", folio)
         referencia = siguiente_consecutivo(supabase, "referencia", folio)
+        folio_pago = f"{siguiente_consecutivo(supabase, 'folio_pago', folio):010d}"
 
         doc = fitz.open(plantilla)
         pg = doc[0]
@@ -148,12 +158,14 @@ def generar_recibo_pdf(datos: dict, *, supabase, plantilla: str, output_dir: str
 
         txt(POS_NOMBRE, (datos.get("nombre") or "").upper())
         txt(POS_CURP, (datos.get("curp") or "").upper())
-        txt(POS_REFERENCIA, referencia)
+        txt(POS_REFERENCIA, referencia, SIZE_REFERENCIA)
         txt(POS_FECHA_PAGO, fecha_pago)
+        txt(POS_FOLIO_PAGO, folio_pago)
         txt(POS_FOLIO_ATENCION, folio_atencion)
         txt(POS_EJERCICIO, ejercicio)
-        txt(POS_CERT_1, CERTIFICADO[:25], CERT_SIZE)
-        txt(POS_CERT_2, CERTIFICADO[25:], CERT_SIZE)
+        for linea, y in ((CERT_LINEA_1, CERT_Y1), (CERT_LINEA_2, CERT_Y2)):
+            ancho = fitz.get_text_length(linea, fontname=FONT, fontsize=CERT_SIZE)
+            txt((CERT_CENTRO_X - ancho / 2, y), linea, CERT_SIZE)
 
         # Mismo QR que el permiso, encimado sobre el QR de la plantilla
         pg.insert_image(fitz.Rect(*RECT_QR),
