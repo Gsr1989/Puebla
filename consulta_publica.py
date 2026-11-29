@@ -17,7 +17,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
+from urllib.parse import quote
 
 SMT = "https://smt.puebla.gob.mx"
 
@@ -339,6 +340,49 @@ def crear_router_consulta(supabase, entidad: str, timezone: str) -> APIRouter:
                 ),
                 status_code=500
             )
+
+    # ----------------------------------------------------------
+    # CONSULTA MANUAL: el cliente teclea su folio aqui
+    #   /consulta            -> cuadro para escribir el folio
+    #   /consulta?folio=XXX  -> manda a /estado_folio/XXX
+    # ----------------------------------------------------------
+    @router.get("/consulta", response_class=HTMLResponse)
+    async def consulta_manual(folio: str = ""):
+
+        limpio = "".join(
+            c for c in folio.strip().upper() if c.isalnum()
+        )
+
+        if limpio:
+            return RedirectResponse(
+                url=f"/estado_folio/{quote(limpio)}",
+                status_code=303
+            )
+
+        contenido = """
+<div class="rc-wrap">
+""" + _cabecera_resultado() + """
+  <div class="rc-card">
+    <div class="rc-body">
+      <h3 class="rc-sub">Ingresa el folio de tu permiso</h3>
+      <form method="get" action="/consulta" style="text-align:center">
+        <input type="text" name="folio" placeholder="Ej. P0722123"
+               maxlength="30" required autofocus autocomplete="off"
+               style="width:100%;max-width:420px;padding:14px 16px;border:1px solid #d5d5d5;
+                      border-radius:10px;font-size:1.1rem;text-transform:uppercase;text-align:center">
+        <div>
+          <button type="submit"
+                  style="margin-top:18px;padding:13px 40px;border:0;border-radius:10px;
+                         background:#c79b66;color:#fff;font-size:1.1rem;font-weight:700;cursor:pointer">
+            Consultar
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+"""
+        return HTMLResponse(content=_pagina(contenido), status_code=200)
 
     return router
 
